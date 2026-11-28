@@ -1,65 +1,41 @@
 const express = require('express');
-const router = express.Router();
-const User = require('../models/UserModel.js');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const asyncHandler = require('express-async-handler');
+const User = require('../models/UserModel.js');
 
-// Token generator
-const generateToken = (id) => {
-  return jwt.sign({ id }, process.env.JWT_SECRET, {
-    expiresIn: '30d',
-  });
-};
+const router = express.Router();
 
-// REGISTER
+function createToken(id) {
+  return jwt.sign({ id }, process.env.JWT_SECRET, { expiresIn: '7d' });
+}
+
+function publicUser(user) {
+  return { _id: user.id, name: user.name, email: user.email, token: createToken(user.id) };
+}
+
 router.post('/register', asyncHandler(async (req, res) => {
-  const { name, email, password } = req.body;
-  const userExists = await User.findOne({ email });
+  const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+  const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const password = typeof req.body.password === 'string' ? req.body.password : '';
 
-  if (userExists) {
-    res.status(400);
-    throw new Error('User already exists');
-  }
+  if (name.length < 2 || name.length > 60) return res.status(400).json({ message: 'Name must be between 2 and 60 characters' });
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ message: 'Enter a valid email address' });
+  if (password.length < 8 || password.length > 128) return res.status(400).json({ message: 'Password must be between 8 and 128 characters' });
+  if (await User.findOne({ email })) return res.status(409).json({ message: 'An account with this email already exists' });
 
-  const salt = await bcrypt.genSalt(10);
-  const hashedPassword = await bcrypt.hash(password, salt);
-
-  const user = await User.create({
-    name,
-    email,
-    password: hashedPassword,
-  });
-
-  if (user) {
-    res.status(201).json({
-      _id: user.id,
-      name: user.name,
-      email: user.email,
-      message: 'User registered successfully',
-    });
-  } else {
-    res.status(400);
-    throw new Error('Invalid user data');
-  }
+  const user = await User.create({ name, email, password: await bcrypt.hash(password, 12) });
+  return res.status(201).json({ ...publicUser(user), message: 'Account created' });
 }));
 
-// ✅ LOGIN (moved outside register)
 router.post('/login', asyncHandler(async (req, res) => {
-  const { email, password } = req.body;
+  const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const password = typeof req.body.password === 'string' ? req.body.password : '';
   const user = await User.findOne({ email });
-
-  if (user && (await bcrypt.compare(password, user.password))) {
-    res.status(200).json({
-      _id: user.id,
-      name: user.name,
-      email: user.email,
-      token: generateToken(user.id),
-    });
-  } else {
-    res.status(401);
-    throw new Error('Invalid email or password');
+  if (!user || !(await bcrypt.compare(password, user.password))) {
+    return res.status(401).json({ message: 'Email or password is incorrect' });
   }
+  return res.json(publicUser(user));
 }));
 
 module.exports = router;
