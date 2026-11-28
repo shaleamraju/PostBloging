@@ -1,6 +1,6 @@
 import {BrowserRouter, Routes, Route} from "react-router-dom";
 import './App.css';
-import AuthPage from  "./Auth.js";
+import AuthPage from "./Auth.jsx";
 import BlogModule from "./BlogModule.jsx";
 
 export default function App() {
